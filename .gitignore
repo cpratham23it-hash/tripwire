@@ -1,0 +1,45 @@
+# --- Python ---
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+.eggs/
+venv/
+env/
+.venv/
+
+# --- MongoDB ---
+mongo/
+mongo-data/
+data/db/
+*.wt
+*.lock
+WiredTiger*
+diagnostic.data/
+journal/
+
+# --- YOLO / Ultralytics ---
+*.pt
+*.onnx
+runs/
+yolov8n.pt
+
+# --- Snapshots / uploaded media ---
+static/snapshots/
+*.jpg
+*.jpeg
+*.png
+
+# --- Env / secrets ---
+.env
+*.env.local
+
+# --- Editor / OS junk ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# --- Logs ---
+*.log

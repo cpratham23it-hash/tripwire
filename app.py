@@ -1,0 +1,143 @@
+"""
+Tripwire backend.
+
+Run:
+    mongod --dbpath /path/to/data/db        # in its own terminal
+    pip install -r requirements.txt
+    python app.py
+
+API surface (matches the frontend's state shape 1:1):
+    GET    /api/feeds
+    POST   /api/feeds            { name, type, source, zone }
+    PATCH  /api/feeds/<id>       { armed: bool }
+    DELETE /api/feeds/<id>
+    GET    /video_feed/<id>      -> MJPEG stream
+
+    GET    /api/alerts?filter=all|high|med
+    DELETE /api/alerts/<id>
+    DELETE /api/alerts           -> clear all
+
+    GET    /api/settings
+    PUT    /api/settings         { ...partial settings }
+
+WebSocket events (Socket.IO, same host:port):
+    "new_alert"     -> full alert object, pushed the instant one fires
+    "feed_status"   -> { feed_id, status } when a feed flips normal/flagged
+"""
+
+import time
+from flask import Flask, jsonify, request, Response
+from flask_cors import CORS
+from flask_socketio import SocketIO
+
+import database
+import events
+from camera_manager import manager
+
+app = Flask(__name__)
+CORS(app)  # frontend is served separately during dev, so allow cross-origin
+
+# threading async_mode needs no extra install (no eventlet/gevent) —
+# one less thing to fight with on a laptop at 1am.
+socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")
+events.init(socketio)
+
+
+# ---------- Feeds ----------
+
+@app.route("/api/feeds", methods=["GET"])
+def list_feeds():
+    return jsonify(database.get_all_feeds())
+
+
+@app.route("/api/feeds", methods=["POST"])
+def add_feed():
+    body = request.get_json(force=True)
+    name = body.get("name", "Untitled feed")
+    feed_type = body.get("type")
+    source = body.get("source")
+    zone = body.get("zone", "none")
+    zone_polygon = body.get("zone_polygon", [])  # optional: [[x,y], ...] normalized 0-1
+
+    if feed_type not in ("webcam", "rtsp", "youtube"):
+        return jsonify({"error": "type must be webcam, rtsp, or youtube"}), 400
+    if feed_type != "webcam" and not source:
+        return jsonify({"error": "source is required for rtsp/youtube feeds"}), 400
+
+    feed = database.create_feed(name, feed_type, source or "Default camera device", zone, zone_polygon)
+    manager.add_feed(feed)
+    return jsonify(feed), 201
+
+
+@app.route("/api/feeds/<feed_id>", methods=["PATCH"])
+def update_feed(feed_id):
+    body = request.get_json(force=True)
+    allowed = {k: v for k, v in body.items() if k in ("armed", "name", "zone", "zone_polygon")}
+    feed = database.update_feed(feed_id, allowed)
+    if feed is None:
+        return jsonify({"error": "feed not found"}), 404
+    return jsonify(feed)
+
+
+@app.route("/api/feeds/<feed_id>", methods=["DELETE"])
+def remove_feed(feed_id):
+    manager.remove_feed(feed_id)
+    database.delete_feed(feed_id)
+    return "", 204
+
+
+@app.route("/video_feed/<feed_id>")
+def video_feed(feed_id):
+    worker = manager.get_worker(feed_id)
+    if worker is None:
+        return jsonify({"error": "feed not active"}), 404
+
+    def generate():
+        while True:
+            jpeg = worker.get_jpeg()
+            if jpeg is not None:
+                yield (b"--frame\r\n"
+                       b"Content-Type: image/jpeg\r\n\r\n" + jpeg + b"\r\n")
+            time.sleep(0.03)
+
+    return Response(generate(), mimetype="multipart/x-mixed-replace; boundary=frame")
+
+
+# ---------- Alerts ----------
+
+@app.route("/api/alerts", methods=["GET"])
+def list_alerts():
+    severity_filter = request.args.get("filter", "all")
+    return jsonify(database.get_alerts(severity_filter))
+
+
+@app.route("/api/alerts/<alert_id>", methods=["DELETE"])
+def remove_alert(alert_id):
+    database.delete_alert(alert_id)
+    return "", 204
+
+
+@app.route("/api/alerts", methods=["DELETE"])
+def clear_all_alerts():
+    database.clear_alerts()
+    return "", 204
+
+
+# ---------- Settings ----------
+
+@app.route("/api/settings", methods=["GET"])
+def get_settings():
+    return jsonify(database.get_settings())
+
+
+@app.route("/api/settings", methods=["PUT"])
+def put_settings():
+    body = request.get_json(force=True)
+    settings = database.update_settings(body)
+    return jsonify(settings)
+
+
+if __name__ == "__main__":
+    print("[tripwire] restarting workers for any feeds already in the database...")
+    manager.restart_all()
+    socketio.run(app, host="0.0.0.0", port=5000, debug=True, use_reloader=False)
