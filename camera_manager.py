@@ -28,9 +28,9 @@ def resolve_youtube_url(youtube_link):
     that cv2.VideoCapture can open."""
     import yt_dlp
     ydl_opts = {
-        # Cap resolution — CPU inference on 1080p is the #1 cause of a
-        # laggy stream. 480p is plenty for detection accuracy.
-        "format": "best[height<=480][ext=mp4]/best[height<=480]/best",
+        # Middle ground: bigger/clearer than the emergency-smoothness
+        # cap, still well below full 1080p so CPU inference stays usable.
+        "format": "best[height<=640][ext=mp4]/best[height<=640]/best",
         "quiet": True,
         "noplaylist": True,
         "extractor_args": {"youtube": {"player_client": ["android"]}},

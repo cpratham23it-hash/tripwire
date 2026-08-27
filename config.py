@@ -20,8 +20,8 @@ RELEVANT_CLASSES = {
 # --- Detection defaults (overridden live by /api/settings) ---
 DEFAULT_CONFIDENCE_THRESHOLD = 0.5
 DEFAULT_LOITER_SECONDS = 30
-DETECT_EVERY_N_FRAMES = 6          # CPU is slow — detect every 6th frame instead of 3rd
-MAX_FRAME_WIDTH = 640               # downscale before detection/streaming
+DETECT_EVERY_N_FRAMES = 8          # smoothness over accuracy — detect less often
+MAX_FRAME_WIDTH = 640               # middle ground: bigger than 480, still capped
 TRACK_TIMEOUT_SECONDS = 5          # forget a track if unseen for this long
 
 # --- Heuristic thresholds ---

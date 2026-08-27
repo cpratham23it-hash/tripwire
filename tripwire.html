@@ -6,6 +6,7 @@
 <title>Tripwire — Perimeter Monitoring</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.5/socket.io.min.js"></script>
 <style>
   :root {
     --bg: #0A0D10;
@@ -50,35 +51,21 @@
 
   /* ---------- Header ---------- */
   header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 18px 32px;
-    border-bottom: 1px solid var(--line);
-    position: sticky;
-    top: 0;
-    background: rgba(10, 13, 16, 0.92);
-    backdrop-filter: blur(8px);
-    z-index: 100;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 18px 32px; border-bottom: 1px solid var(--line);
+    position: sticky; top: 0; background: rgba(10, 13, 16, 0.92);
+    backdrop-filter: blur(8px); z-index: 100;
   }
-
   .brand { display: flex; align-items: center; gap: 12px; }
-  .brand-mark { width: 30px; height: 30px; position: relative; flex-shrink: 0; }
+  .brand-mark { width: 30px; height: 30px; flex-shrink: 0; }
   .brand-name { font-family: var(--font-display); font-weight: 700; font-size: 19px; letter-spacing: 0.02em; }
   .brand-name .dim { color: var(--muted); font-weight: 500; }
 
   nav { display: flex; align-items: center; gap: 6px; }
   nav button.nav-link {
-    background: transparent;
-    border: none;
-    text-decoration: none;
-    color: var(--muted);
-    font-size: 13.5px;
-    font-weight: 500;
-    letter-spacing: 0.01em;
-    transition: color 0.15s, background 0.15s;
-    padding: 7px 12px;
-    border-radius: 5px;
+    background: transparent; border: none; color: var(--muted);
+    font-size: 13.5px; font-weight: 500; letter-spacing: 0.01em;
+    transition: color 0.15s, background 0.15s; padding: 7px 12px; border-radius: 5px;
   }
   nav button.nav-link:hover, nav button.nav-link:focus-visible { color: var(--text); outline: none; }
   nav button.nav-link.active { color: var(--cyan); background: rgba(79, 216, 232, 0.08); }
@@ -90,6 +77,7 @@
   }
   .pulse-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); animation: blink 2s ease-in-out infinite; }
   .pulse-dot.off { background: var(--dim); box-shadow: none; animation: none; }
+  .pulse-dot.error { background: var(--red); box-shadow: 0 0 8px var(--red); }
   @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 
   main { max-width: 1240px; margin: 0 auto; padding: 0 32px; }
@@ -98,29 +86,17 @@
 
   /* ---------- Hero ---------- */
   .hero { padding: 48px 0 36px; }
-  .eyebrow {
-    font-family: var(--font-mono); font-size: 12px; color: var(--cyan);
-    letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 16px;
-    display: flex; align-items: center; gap: 8px;
-  }
+  .eyebrow { font-family: var(--font-mono); font-size: 12px; color: var(--cyan); letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 16px; display: flex; align-items: center; gap: 8px; }
   .eyebrow::before { content: ''; width: 16px; height: 1px; background: var(--cyan); }
-
-  h1 {
-    font-family: var(--font-display); font-size: clamp(30px, 4.6vw, 48px);
-    font-weight: 700; line-height: 1.08; letter-spacing: -0.01em;
-    max-width: 780px; margin-bottom: 18px;
-  }
+  h1 { font-family: var(--font-display); font-size: clamp(30px, 4.6vw, 48px); font-weight: 700; line-height: 1.08; letter-spacing: -0.01em; max-width: 780px; margin-bottom: 18px; }
   h1 .accent { color: var(--amber); }
   .hero-sub { color: var(--muted); font-size: 16px; line-height: 1.6; max-width: 540px; margin-bottom: 28px; }
   .hero-actions { display: flex; gap: 12px; }
 
-  .btn {
-    font-family: var(--font-body); font-weight: 600; font-size: 14px;
-    padding: 11px 20px; border-radius: 5px; border: 1px solid transparent;
-    transition: all 0.15s;
-  }
+  .btn { font-family: var(--font-body); font-weight: 600; font-size: 14px; padding: 11px 20px; border-radius: 5px; border: 1px solid transparent; transition: all 0.15s; }
   .btn-primary { background: var(--amber); color: #1A1300; }
   .btn-primary:hover { background: #FFC04D; transform: translateY(-1px); }
+  .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
   .btn-ghost { background: transparent; border-color: var(--line-bright); color: var(--text); }
   .btn-ghost:hover { border-color: var(--cyan); color: var(--cyan); }
   .btn-small { padding: 7px 13px; font-size: 12.5px; }
@@ -128,11 +104,7 @@
   .btn-danger:hover { background: rgba(255,71,71,0.08); border-color: var(--red); }
 
   /* ---------- Stat strip ---------- */
-  .stat-strip {
-    display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px;
-    background: var(--line); border: 1px solid var(--line); border-radius: 6px;
-    overflow: hidden; margin-bottom: 40px;
-  }
+  .stat-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; margin-bottom: 40px; }
   .stat { background: var(--panel); padding: 18px 22px; }
   .stat-label { font-family: var(--font-mono); font-size: 10.5px; color: var(--dim); letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 8px; }
   .stat-value { font-family: var(--font-display); font-size: 26px; font-weight: 600; }
@@ -140,49 +112,32 @@
   .stat-value.cyan { color: var(--cyan); }
   .stat-value.dim { color: var(--dim); }
 
-  /* ---------- Section head ---------- */
   .section-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 18px; }
   .section-title { font-family: var(--font-display); font-size: 20px; font-weight: 600; }
   .section-hint { font-family: var(--font-mono); font-size: 12px; color: var(--dim); }
   .section-link { font-family: var(--font-mono); font-size: 12px; color: var(--cyan); background: none; border: none; }
   .section-link:hover { text-decoration: underline; }
 
-  /* ---------- Camera grid ---------- */
+  /* ---------- Camera grid (real video now) ---------- */
   .cam-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-bottom: 56px; }
   .cam-tile { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
   .cam-tile.flagged { border-color: var(--amber-dim); }
-  .cam-tile.paused { opacity: 0.55; }
+  .cam-tile.paused { opacity: 0.6; }
 
   .cam-feed {
     aspect-ratio: 16/10; position: relative; overflow: hidden;
-    background:
-      repeating-linear-gradient(0deg, rgba(255,255,255,0.015) 0px, rgba(255,255,255,0.015) 1px, transparent 1px, transparent 3px),
-      linear-gradient(150deg, #1a2028 0%, #0d1013 60%, #14181d 100%);
+    background: linear-gradient(150deg, #1a2028 0%, #0d1013 60%, #14181d 100%);
   }
-  .cam-feed::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 0%, transparent 92%, rgba(0,0,0,0.4) 100%); pointer-events: none; }
-
-  .scan-sweep { position: absolute; left: 0; right: 0; height: 40%; background: linear-gradient(180deg, transparent, rgba(79, 216, 232, 0.05), transparent); animation: sweep 6s linear infinite; pointer-events: none; }
-  @keyframes sweep { 0% { top: -40%; } 100% { top: 100%; } }
-
-  .cam-topbar { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; align-items: center; font-family: var(--font-mono); font-size: 10.5px; z-index: 3; }
-  .cam-id { color: var(--text); background: rgba(0,0,0,0.5); padding: 3px 7px; border-radius: 3px; letter-spacing: 0.04em; }
-  .cam-rec { display: flex; align-items: center; gap: 5px; color: var(--red); background: rgba(0,0,0,0.5); padding: 3px 7px; border-radius: 3px; }
-  .cam-rec.paused { color: var(--dim); }
-  .rec-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--red); animation: blink 1.2s infinite; }
-  .rec-dot.paused { background: var(--dim); animation: none; }
-
-  .cam-timecode { position: absolute; bottom: 10px; left: 10px; font-family: var(--font-mono); font-size: 10px; color: rgba(232,234,237,0.55); z-index: 3; }
-
-  .reticle { position: absolute; z-index: 2; }
-  .reticle .corner { position: absolute; width: 14px; height: 14px; border: 2px solid var(--cyan); }
-  .reticle.alert .corner { border-color: var(--amber); }
-  .reticle .corner.tl { top: -1px; left: -1px; border-right: none; border-bottom: none; }
-  .reticle .corner.tr { top: -1px; right: -1px; border-left: none; border-bottom: none; }
-  .reticle .corner.bl { bottom: -1px; left: -1px; border-right: none; border-top: none; }
-  .reticle .corner.br { bottom: -1px; right: -1px; border-left: none; border-top: none; }
-  .reticle-tag { position: absolute; top: -20px; left: -2px; font-family: var(--font-mono); font-size: 9.5px; color: var(--cyan); background: rgba(10,13,16,0.85); padding: 2px 5px; white-space: nowrap; border: 1px solid var(--cyan-dim); }
-  .reticle.alert .reticle-tag { color: var(--amber); border-color: var(--amber-dim); animation: tag-pulse 1.6s ease-in-out infinite; }
-  @keyframes tag-pulse { 0%, 100% { box-shadow: 0 0 0 rgba(255,176,32,0); } 50% { box-shadow: 0 0 10px rgba(255,176,32,0.4); } }
+  .cam-feed img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cam-feed .feed-placeholder {
+    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 8px; color: var(--dim); font-family: var(--font-mono); font-size: 11.5px; text-align: center; padding: 16px;
+  }
+  .cam-feed .feed-placeholder .spinner {
+    width: 18px; height: 18px; border: 2px solid var(--line-bright); border-top-color: var(--cyan);
+    border-radius: 50%; animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
 
   .cam-footer { padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--line); gap: 8px; }
   .cam-source { font-family: var(--font-mono); font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -212,36 +167,29 @@
   .input-row input:focus-visible, .input-row select:focus-visible { border-color: var(--cyan); }
   .input-row input::placeholder { color: var(--dim); }
   .console-hint { font-size: 12px; color: var(--dim); margin-top: 10px; }
+  .console-error { font-size: 12px; color: var(--red); margin-top: 10px; display: none; }
   .field-label { font-family: var(--font-mono); font-size: 10.5px; color: var(--dim); letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 6px; display: block; }
 
-  /* ---------- Feed cards (Feeds view) ---------- */
+  /* ---------- Feed cards ---------- */
   .feed-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 48px; }
-  .feed-card {
-    background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
-    padding: 16px 18px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
-  }
+  .feed-card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
   .feed-card .fc-main { flex: 1; min-width: 200px; }
   .feed-card .fc-name { font-weight: 600; font-size: 14px; margin-bottom: 3px; }
-  .feed-card .fc-source { font-family: var(--font-mono); font-size: 11.5px; color: var(--muted); }
+  .feed-card .fc-source { font-family: var(--font-mono); font-size: 11.5px; color: var(--muted); word-break: break-all; }
   .feed-card .fc-zone { font-family: var(--font-mono); font-size: 11px; color: var(--dim); }
   .feed-card .fc-controls { display: flex; align-items: center; gap: 14px; }
 
-  /* ---------- Toggle switch ---------- */
   .toggle { position: relative; width: 38px; height: 22px; flex-shrink: 0; display: inline-block; }
   .toggle input { opacity: 0; width: 0; height: 0; position: absolute; }
   .toggle .slider { position: absolute; cursor: pointer; inset: 0; background: var(--line-bright); border-radius: 20px; transition: 0.2s; }
   .toggle .slider::before { content: ''; position: absolute; height: 16px; width: 16px; left: 3px; top: 3px; background: #d5dae0; border-radius: 50%; transition: 0.2s; }
   .toggle input:checked + .slider { background: var(--cyan-dim); }
   .toggle input:checked + .slider::before { transform: translateX(16px); background: var(--cyan); }
-  .toggle input:focus-visible + .slider { outline: 2px solid var(--cyan); outline-offset: 2px; }
 
-  /* ---------- Alerts view ---------- */
+  /* ---------- Alerts ---------- */
   .filter-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; flex-wrap: wrap; gap: 12px; }
   .chip-group { display: flex; gap: 8px; }
-  .chip {
-    font-family: var(--font-mono); font-size: 12px; color: var(--muted); background: var(--panel);
-    border: 1px solid var(--line); padding: 7px 14px; border-radius: 20px; transition: all 0.15s;
-  }
+  .chip { font-family: var(--font-mono); font-size: 12px; color: var(--muted); background: var(--panel); border: 1px solid var(--line); padding: 7px 14px; border-radius: 20px; transition: all 0.15s; }
   .chip:hover { border-color: var(--line-bright); color: var(--text); }
   .chip.active { color: var(--bg); background: var(--cyan); border-color: var(--cyan); font-weight: 600; }
 
@@ -250,6 +198,8 @@
   .alert-row:last-child { border-bottom: none; }
   .alert-row:hover { background: var(--panel-raised); }
   .alert-row.header-row { background: var(--bg); font-family: var(--font-mono); font-size: 10.5px; color: var(--dim); letter-spacing: 0.06em; text-transform: uppercase; padding: 10px 18px; }
+  .alert-row.flash { animation: flash-in 1.2s ease; }
+  @keyframes flash-in { 0% { background: rgba(255,176,32,0.18); } 100% { background: var(--panel); } }
 
   .sev-chip { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.05em; padding: 3px 8px; border-radius: 3px; text-align: center; width: fit-content; }
   .sev-chip.high { background: rgba(255, 71, 71, 0.12); color: var(--red); }
@@ -262,10 +212,9 @@
   .alert-conf { font-family: var(--font-mono); font-size: 12px; color: var(--cyan); text-align: right; }
   .alert-del { background: none; border: none; color: var(--dim); font-size: 15px; text-align: right; }
   .alert-del:hover { color: var(--red); }
-
   .empty-note { padding: 32px 18px; text-align: center; color: var(--dim); font-size: 13px; font-family: var(--font-mono); }
 
-  /* ---------- Settings view ---------- */
+  /* ---------- Settings ---------- */
   .settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-bottom: 24px; }
   .settings-card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 22px; }
   .settings-card h3 { font-family: var(--font-display); font-size: 15px; font-weight: 600; margin-bottom: 4px; }
@@ -295,6 +244,17 @@
   .status-dot.on { background: var(--green); box-shadow: 0 0 6px var(--green); }
   .status-dot.off { background: var(--dim); }
 
+  /* ---------- Toast ---------- */
+  #toast-stack { position: fixed; bottom: 20px; right: 20px; display: flex; flex-direction: column; gap: 10px; z-index: 999; }
+  .toast {
+    background: var(--panel-raised); border: 1px solid var(--amber-dim); border-radius: 8px; padding: 12px 16px;
+    font-size: 13px; max-width: 300px; box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    animation: toast-in 0.25s ease, toast-out 0.3s ease 4.2s forwards;
+  }
+  .toast .t-title { color: var(--amber); font-weight: 600; font-size: 12px; margin-bottom: 3px; font-family: var(--font-mono); }
+  @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes toast-out { to { opacity: 0; transform: translateY(-8px); } }
+
   footer { border-top: 1px solid var(--line); padding: 22px 0; display: flex; justify-content: space-between; font-size: 12px; color: var(--dim); font-family: var(--font-mono); margin-top: 20px; }
 
   @media (max-width: 640px) {
@@ -308,6 +268,8 @@
 </style>
 </head>
 <body>
+
+<div id="toast-stack"></div>
 
 <header>
   <div class="brand">
@@ -329,7 +291,7 @@
   </nav>
   <div class="header-status">
     <span class="pulse-dot" id="header-pulse"></span>
-    <span id="header-armed-label">Armed</span>
+    <span id="header-armed-label">Connecting…</span>
     <span style="color: var(--dim);">·</span>
     <span id="clock">--:--:--</span>
   </div>
@@ -389,6 +351,7 @@
         </div>
       </div>
       <div class="console-hint" id="console-hint">Tripwire will use your default camera device. Grant camera access when prompted.</div>
+      <div class="console-error" id="console-error"></div>
     </div>
 
     <div class="section-head">
@@ -419,7 +382,7 @@
   <section class="view" id="view-settings">
     <div class="section-head" style="margin-top: 40px;">
       <div class="section-title">Settings</div>
-      <div class="section-hint">Changes apply immediately</div>
+      <div class="section-hint">Changes save automatically</div>
     </div>
 
     <div class="settings-grid">
@@ -438,7 +401,7 @@
         </div>
         <div class="settings-row">
           <div class="sr-label">Database</div>
-          <div class="status-line"><span class="status-dot on"></span>MongoDB · local</div>
+          <div class="status-line"><span class="status-dot" id="db-status-dot"></span><span id="db-status-label">Checking…</span></div>
         </div>
         <div class="settings-row">
           <div class="sr-label">Active model</div>
@@ -460,7 +423,7 @@
         </div>
         <div style="margin-top: 18px;">
           <span class="field-label">Confidence threshold — <span id="conf-value">75</span>%</span>
-          <input type="range" min="40" max="95" value="75" id="setting-confidence">
+          <input type="range" min="20" max="95" value="75" id="setting-confidence">
         </div>
         <div style="margin-top: 18px;">
           <span class="field-label">Loitering trigger — <span id="loiter-value">30</span>s</span>
@@ -504,40 +467,67 @@
   </section>
 
   <footer>
-    <span>TRIPWIRE — local build</span>
+    <span>TRIPWIRE — connected to <span id="footer-api-base"></span></span>
     <span id="footer-date">—</span>
   </footer>
 
 </main>
 
 <script>
+  /* ===================== CONFIG ===================== */
+  // Backend always runs on port 5000. If you're opening this file from a
+  // different machine on your network, this still resolves correctly.
+  const API_BASE = `http://${window.location.hostname === '' ? 'localhost' : window.location.hostname}:5000`;
+  document.getElementById('footer-api-base').textContent = API_BASE;
+
   /* ===================== STATE ===================== */
   const state = {
-    feeds: [
-      { id: 'f1', camId: 'CAM-01', name: 'Front entrance', type: 'webcam', source: 'Default camera device', zone: 'entrance', armed: true, status: 'flagged' },
-      { id: 'f2', camId: 'CAM-02', name: 'Loading dock', type: 'rtsp', source: 'rtsp://192.168.1.44/stream1', zone: 'loading_dock', armed: true, status: 'normal' },
-      { id: 'f3', camId: 'CAM-03', name: 'Parking lot (test)', type: 'youtube', source: 'youtube.com/watch?v=…', zone: 'none', armed: true, status: 'normal' }
-    ],
-    alerts: [
-      { id: 'a1', time: '23:41:07', severity: 'med', desc: 'Loitering detected', zone: 'entrance', source: 'CAM-01', conf: 87 },
-      { id: 'a2', time: '23:12:54', severity: 'high', desc: 'Unattended object left', zone: 'entrance', source: 'CAM-01', conf: 92 }
-    ],
+    feeds: [],
+    alerts: [],
     settings: {
-      armed: true,
-      model: 'pretrained',
-      sensitivity: 'medium',
-      confidence: 75,
-      loiter: 30,
-      browserAlerts: true,
-      emailAlerts: false,
-      email: '',
-      zones: ['entrance', 'loading_dock', 'restricted_zone_1']
+      armed: true, model: 'pretrained', sensitivity: 'medium', confidence: 75,
+      loiter: 30, browserAlerts: true, emailAlerts: false, email: '', zones: []
     },
     activeTab: 'webcam',
-    alertFilter: 'all'
+    alertFilter: 'all',
+    connected: false
   };
 
-  let camCounter = 4;
+  /* ===================== API HELPERS ===================== */
+  async function apiGet(path) {
+    const res = await fetch(`${API_BASE}${path}`);
+    if (!res.ok) throw new Error(`GET ${path} failed (${res.status})`);
+    return res.json();
+  }
+  async function apiSend(path, method, body) {
+    const res = await fetch(`${API_BASE}${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: body !== undefined ? JSON.stringify(body) : undefined
+    });
+    if (!res.ok) {
+      let msg = `${method} ${path} failed (${res.status})`;
+      try { const j = await res.json(); if (j.error) msg = j.error; } catch (e) {}
+      throw new Error(msg);
+    }
+    if (res.status === 204) return null;
+    return res.json();
+  }
+
+  async function loadFeeds() { state.feeds = await apiGet('/api/feeds'); }
+  async function loadAlerts() { state.alerts = await apiGet(`/api/alerts?filter=${state.alertFilter}`); }
+  async function loadSettings() { state.settings = await apiGet('/api/settings'); }
+
+  async function refreshAll() {
+    try {
+      await Promise.all([loadFeeds(), loadAlerts(), loadSettings()]);
+      state.connected = true;
+    } catch (e) {
+      state.connected = false;
+      console.error('Tripwire: failed to reach backend at', API_BASE, e);
+    }
+    renderAll();
+  }
 
   /* ===================== ROUTING ===================== */
   function showView(name) {
@@ -545,16 +535,22 @@
     document.getElementById('view-' + name).classList.add('active');
     document.querySelectorAll('.nav-link').forEach(n => n.classList.toggle('active', n.dataset.view === name));
     window.location.hash = name;
+    if (name === 'alerts') { loadAlerts().then(renderAlerts); }
     renderAll();
   }
-
-  document.querySelectorAll('.nav-link').forEach(btn => {
-    btn.addEventListener('click', () => showView(btn.dataset.view));
-  });
-  document.querySelectorAll('[data-goto]').forEach(btn => {
-    btn.addEventListener('click', () => showView(btn.dataset.goto));
-  });
+  document.querySelectorAll('.nav-link').forEach(btn => btn.addEventListener('click', () => showView(btn.dataset.view)));
+  document.querySelectorAll('[data-goto]').forEach(btn => btn.addEventListener('click', () => showView(btn.dataset.goto)));
   document.getElementById('hero-add-feed').addEventListener('click', () => showView('feeds'));
+
+  /* ===================== TOASTS ===================== */
+  function showToast(title, body) {
+    const stack = document.getElementById('toast-stack');
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.innerHTML = `<div class="t-title">${title}</div><div>${body}</div>`;
+    stack.appendChild(el);
+    setTimeout(() => el.remove(), 4600);
+  }
 
   /* ===================== RENDER: DASHBOARD ===================== */
   function renderDashboard() {
@@ -569,7 +565,7 @@
         <div class="stat-value ${state.settings.armed ? 'cyan' : 'dim'}">${state.settings.armed ? 'Armed' : 'Disarmed'}</div>
       </div>
       <div class="stat">
-        <div class="stat-label">Alerts today</div>
+        <div class="stat-label">Alerts (recent)</div>
         <div class="stat-value amber">${state.alerts.length}</div>
       </div>
       <div class="stat">
@@ -588,35 +584,32 @@
         </button>
       </div>`;
     grid.querySelectorAll('[data-goto2]').forEach(b => b.addEventListener('click', () => showView('feeds')));
+    if (state.feeds.length === 0) {
+      grid.insertAdjacentHTML('afterbegin', `<div class="empty-note" style="grid-column: 1/-1;">No feeds connected yet — click "Add a feed" to get started.</div>`);
+    }
 
     document.getElementById('dashboard-alert-preview').innerHTML = alertLogHTML(state.alerts.slice(0, 2), false);
   }
 
+  // Real video, served straight from the backend's MJPEG stream. The
+  // backend already draws boxes/timecode/camId into the frame itself.
   function camTileHTML(f) {
     const armed = state.settings.armed && f.armed;
     const flagged = f.status === 'flagged' && armed;
     const typeLabel = f.type === 'webcam' ? 'WEBCAM' : f.type === 'rtsp' ? 'RTSP' : 'YOUTUBE';
+    const streamUrl = `${API_BASE}/video_feed/${f.id}?t=${Date.now()}`;
     return `
-      <div class="cam-tile ${flagged ? 'flagged' : ''} ${armed ? '' : 'paused'}">
+      <div class="cam-tile ${flagged ? 'flagged' : ''} ${armed ? '' : 'paused'}" data-feed-tile="${f.id}">
         <div class="cam-feed">
-          ${armed ? '<div class="scan-sweep"></div>' : ''}
-          <div class="cam-topbar">
-            <span class="cam-id">${f.camId} · ${typeLabel}</span>
-            <span class="cam-rec ${armed ? '' : 'paused'}"><span class="rec-dot ${armed ? '' : 'paused'}"></span>${armed ? 'LIVE' : 'PAUSED'}</span>
+          <img src="${streamUrl}" alt="${f.name}"
+               onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+          <div class="feed-placeholder" style="display:none;">
+            <div class="spinner"></div>
+            <div>Waiting on ${f.camId}…<br>source may still be connecting</div>
           </div>
-          ${armed ? (flagged
-            ? `<div class="reticle alert" style="top:38%; left:44%; width:60px; height:90px;">
-                 <span class="reticle-tag">PERSON · LOITERING 42S</span>
-                 <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
-               </div>`
-            : `<div class="reticle" style="top:34%; left:30%; width:44px; height:70px;">
-                 <span class="reticle-tag">PERSON 91%</span>
-                 <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
-               </div>`) : ''}
-          <div class="cam-timecode">2026-08-26 ${document.getElementById('clock') ? document.getElementById('clock').textContent : ''}</div>
         </div>
         <div class="cam-footer">
-          <span class="cam-source">${f.name}</span>
+          <span class="cam-source">${f.camId} — ${f.name}</span>
           <span class="cam-badge ${armed ? (flagged ? 'warn' : 'ok') : 'off'}">${armed ? (flagged ? 'Flagged' : 'Normal') : 'Paused'}</span>
         </div>
       </div>`;
@@ -650,21 +643,24 @@
     `).join('') || `<div class="empty-note">No feeds connected yet. Add one above.</div>`;
 
     document.querySelectorAll('[data-feed-toggle]').forEach(el => {
-      el.addEventListener('change', () => {
-        const feed = state.feeds.find(f => f.id === el.dataset.feedToggle);
-        feed.armed = el.checked;
-        renderAll();
+      el.addEventListener('change', async () => {
+        const id = el.dataset.feedToggle;
+        try {
+          await apiSend(`/api/feeds/${id}`, 'PATCH', { armed: el.checked });
+          await loadFeeds();
+          renderAll();
+        } catch (e) { showConsoleError(e.message); el.checked = !el.checked; }
       });
     });
     document.querySelectorAll('[data-feed-delete]').forEach(el => {
-      el.addEventListener('click', () => {
-        state.feeds = state.feeds.filter(f => f.id !== el.dataset.feedDelete);
+      el.addEventListener('click', async () => {
+        await apiSend(`/api/feeds/${el.dataset.feedDelete}`, 'DELETE');
+        await loadFeeds();
         renderAll();
       });
     });
   }
 
-  // tabs on feeds view
   document.querySelectorAll('.tab').forEach(tab => {
     tab.addEventListener('click', () => {
       document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
@@ -674,42 +670,64 @@
     });
   });
   const tabConfigs = {
-    webcam: { placeholder: 'Select a connected camera device', readonly: true, hint: 'Tripwire will use your default camera device. Grant camera access when prompted.', label: 'Camera device' },
-    rtsp: { placeholder: 'rtsp://username:password@192.168.1.44:554/stream1', readonly: false, hint: 'Paste the RTSP URL from your camera or NVR. Most IP cameras expose this in their network settings.', label: 'RTSP URL' },
-    youtube: { placeholder: 'https://www.youtube.com/watch?v=…', readonly: false, hint: 'Works with any public YouTube video or live stream link.', label: 'YouTube URL' }
+    webcam: { placeholder: 'Default camera device', readonly: true, hint: 'Tripwire will use your default camera device on the machine running the backend.', label: 'Camera device' },
+    rtsp: { placeholder: 'rtsp://username:password@192.168.1.44:554/stream1', readonly: false, hint: 'Paste the RTSP URL from your camera or NVR.', label: 'RTSP URL' },
+    youtube: { placeholder: 'https://www.youtube.com/watch?v=…', readonly: false, hint: 'Works with most public YouTube videos or live streams.', label: 'YouTube URL' }
   };
   function applyTabConfig() {
     const cfg = tabConfigs[state.activeTab];
     const input = document.getElementById('source-input');
     input.placeholder = cfg.placeholder;
     input.readOnly = cfg.readonly;
-    input.value = cfg.readonly ? 'Default camera device' : '';
+    input.value = cfg.readonly ? '' : '';
     document.getElementById('console-hint').textContent = cfg.hint;
     document.getElementById('source-field-label').textContent = cfg.label;
   }
 
-  document.getElementById('connect-feed-btn').addEventListener('click', () => {
+  function showConsoleError(msg) {
+    const el = document.getElementById('console-error');
+    el.textContent = msg;
+    el.style.display = msg ? 'block' : 'none';
+  }
+
+  document.getElementById('connect-feed-btn').addEventListener('click', async () => {
+    showConsoleError('');
+    const btn = document.getElementById('connect-feed-btn');
     const nameInput = document.getElementById('new-feed-name');
     const sourceInput = document.getElementById('source-input');
     const zone = document.getElementById('zone-select').value;
-    const name = nameInput.value.trim() || `Untitled feed ${camCounter}`;
-    const source = sourceInput.value.trim() || (state.activeTab === 'webcam' ? 'Default camera device' : 'No source provided');
-    const id = 'f' + Date.now();
-    const camId = 'CAM-0' + camCounter;
-    camCounter++;
-    state.feeds.push({ id, camId, name, type: state.activeTab, source, zone, armed: true, status: 'normal' });
-    nameInput.value = '';
-    if (!tabConfigs[state.activeTab].readonly) sourceInput.value = '';
-    renderAll();
+    const name = nameInput.value.trim() || 'Untitled feed';
+    const source = state.activeTab === 'webcam' ? '' : sourceInput.value.trim();
+
+    if (state.activeTab !== 'webcam' && !source) {
+      showConsoleError('Enter a URL before connecting.');
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = 'Connecting…';
+    try {
+      await apiSend('/api/feeds', 'POST', { name, type: state.activeTab, source, zone });
+      nameInput.value = '';
+      sourceInput.value = '';
+      await loadFeeds();
+      renderAll();
+    } catch (e) {
+      showConsoleError(e.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Connect';
+    }
   });
 
   /* ===================== RENDER: ALERTS ===================== */
   function alertLogHTML(list, showDelete) {
+    const cols = showDelete ? '90px 100px 1fr 160px 70px 40px' : '90px 100px 1fr 160px 70px';
     if (list.length === 0) {
-      return `<div class="alert-row header-row"><span>Time</span><span>Severity</span><span>Event</span><span>Source</span><span style="text-align:right;">Conf.</span>${showDelete ? '<span></span>' : ''}</div><div class="empty-note">— no alerts —</div>`;
+      return `<div class="alert-row header-row" style="grid-template-columns: ${cols};"><span>Time</span><span>Severity</span><span>Event</span><span>Source</span><span style="text-align:right;">Conf.</span>${showDelete ? '<span></span>' : ''}</div><div class="empty-note">— no alerts —</div>`;
     }
     const rows = list.map(a => `
-      <div class="alert-row" style="grid-template-columns: 90px 100px 1fr ${showDelete ? '160px 70px 40px' : '160px 70px'};">
+      <div class="alert-row" data-alert-id="${a.id}" style="grid-template-columns: ${cols};">
         <span class="alert-time">${a.time}</span>
         <span class="sev-chip ${a.severity}">${a.severity === 'high' ? 'HIGH' : 'MEDIUM'}</span>
         <span class="alert-desc">${a.desc} <span class="zone">· ${a.zone}</span></span>
@@ -717,33 +735,35 @@
         <span class="alert-conf">${a.conf}%</span>
         ${showDelete ? `<button class="alert-del" data-alert-delete="${a.id}">✕</button>` : ''}
       </div>`).join('');
-    const header = `<div class="alert-row header-row" style="grid-template-columns: 90px 100px 1fr ${showDelete ? '160px 70px 40px' : '160px 70px'};"><span>Time</span><span>Severity</span><span>Event</span><span>Source</span><span style="text-align:right;">Conf.</span>${showDelete ? '<span></span>' : ''}</div>`;
+    const header = `<div class="alert-row header-row" style="grid-template-columns: ${cols};"><span>Time</span><span>Severity</span><span>Event</span><span>Source</span><span style="text-align:right;">Conf.</span>${showDelete ? '<span></span>' : ''}</div>`;
     return header + rows;
   }
 
   function renderAlerts() {
-    const filtered = state.alerts.filter(a => state.alertFilter === 'all' || a.severity === state.alertFilter);
-    document.getElementById('alerts-count-hint').textContent = `${filtered.length} of ${state.alerts.length} shown`;
-    document.getElementById('full-alert-log').innerHTML = alertLogHTML(filtered, true);
+    document.getElementById('alerts-count-hint').textContent = `${state.alerts.length} shown`;
+    document.getElementById('full-alert-log').innerHTML = alertLogHTML(state.alerts, true);
     document.querySelectorAll('[data-alert-delete]').forEach(el => {
-      el.addEventListener('click', () => {
-        state.alerts = state.alerts.filter(a => a.id !== el.dataset.alertDelete);
+      el.addEventListener('click', async () => {
+        await apiSend(`/api/alerts/${el.dataset.alertDelete}`, 'DELETE');
+        await loadAlerts();
         renderAll();
       });
     });
   }
 
   document.querySelectorAll('.chip').forEach(chip => {
-    chip.addEventListener('click', () => {
+    chip.addEventListener('click', async () => {
       document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
       chip.classList.add('active');
       state.alertFilter = chip.dataset.filter;
-      renderAlerts();
+      await loadAlerts();
+      renderAll();
     });
   });
 
-  document.getElementById('clear-alerts-btn').addEventListener('click', () => {
-    state.alerts = [];
+  document.getElementById('clear-alerts-btn').addEventListener('click', async () => {
+    await apiSend('/api/alerts', 'DELETE');
+    await loadAlerts();
     renderAll();
   });
 
@@ -766,59 +786,104 @@
     `).join('') || `<span style="color:var(--dim); font-family:var(--font-mono); font-size:12px;">No zones defined</span>`;
 
     document.querySelectorAll('[data-zone-remove]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        state.settings.zones = state.settings.zones.filter(z => z !== btn.dataset.zoneRemove);
+      btn.addEventListener('click', async () => {
+        const zones = state.settings.zones.filter(z => z !== btn.dataset.zoneRemove);
+        await apiSend('/api/settings', 'PUT', { zones });
+        await loadSettings();
         renderAll();
       });
     });
 
+    const dot = document.getElementById('db-status-dot');
+    const label = document.getElementById('db-status-label');
+    dot.className = 'status-dot ' + (state.connected ? 'on' : 'off');
+    label.textContent = state.connected ? 'MongoDB · connected' : 'MongoDB · unreachable';
+
     updateHeaderStatus();
   }
 
-  document.getElementById('setting-armed').addEventListener('change', e => { state.settings.armed = e.target.checked; renderAll(); });
-  document.getElementById('setting-model').addEventListener('change', e => { state.settings.model = e.target.value; });
-  document.getElementById('setting-confidence').addEventListener('input', e => { state.settings.confidence = e.target.value; document.getElementById('conf-value').textContent = e.target.value; });
-  document.getElementById('setting-loiter').addEventListener('input', e => { state.settings.loiter = e.target.value; document.getElementById('loiter-value').textContent = e.target.value; });
-  document.getElementById('setting-browser-alerts').addEventListener('change', e => { state.settings.browserAlerts = e.target.checked; });
-  document.getElementById('setting-email-alerts').addEventListener('change', e => { state.settings.emailAlerts = e.target.checked; renderSettings(); });
-  document.getElementById('setting-email').addEventListener('input', e => { state.settings.email = e.target.value; });
+  async function pushSetting(partial) {
+    try {
+      await apiSend('/api/settings', 'PUT', partial);
+      await loadSettings();
+      renderAll();
+    } catch (e) { console.error(e); }
+  }
+
+  document.getElementById('setting-armed').addEventListener('change', e => pushSetting({ armed: e.target.checked }));
+  document.getElementById('setting-model').addEventListener('change', e => pushSetting({ model: e.target.value }));
+  document.getElementById('setting-confidence').addEventListener('input', e => { document.getElementById('conf-value').textContent = e.target.value; });
+  document.getElementById('setting-confidence').addEventListener('change', e => pushSetting({ confidence: parseInt(e.target.value) }));
+  document.getElementById('setting-loiter').addEventListener('input', e => { document.getElementById('loiter-value').textContent = e.target.value; });
+  document.getElementById('setting-loiter').addEventListener('change', e => pushSetting({ loiter: parseInt(e.target.value) }));
+  document.getElementById('setting-browser-alerts').addEventListener('change', e => pushSetting({ browserAlerts: e.target.checked }));
+  document.getElementById('setting-email-alerts').addEventListener('change', e => { pushSetting({ emailAlerts: e.target.checked }); });
+  document.getElementById('setting-email').addEventListener('change', e => pushSetting({ email: e.target.value }));
   document.querySelectorAll('#setting-sensitivity button').forEach(btn => {
-    btn.addEventListener('click', () => { state.settings.sensitivity = btn.dataset.val; renderSettings(); });
+    btn.addEventListener('click', () => pushSetting({ sensitivity: btn.dataset.val }));
   });
-  document.getElementById('add-zone-btn').addEventListener('click', () => {
+  document.getElementById('add-zone-btn').addEventListener('click', async () => {
     const input = document.getElementById('new-zone-input');
     const val = input.value.trim().toLowerCase().replace(/\s+/g, '_');
     if (val && !state.settings.zones.includes(val)) {
-      state.settings.zones.push(val);
+      await pushSetting({ zones: [...state.settings.zones, val] });
       input.value = '';
-      renderAll();
     }
   });
 
   function updateHeaderStatus() {
     const dot = document.getElementById('header-pulse');
     const label = document.getElementById('header-armed-label');
+    if (!state.connected) {
+      dot.className = 'pulse-dot error';
+      label.textContent = 'Backend unreachable';
+      return;
+    }
+    dot.classList.remove('error');
     dot.classList.toggle('off', !state.settings.armed);
     label.textContent = state.settings.armed ? 'Armed' : 'Disarmed';
   }
 
   /* ===================== GLOBAL RENDER + CLOCK ===================== */
   function renderAll() {
-    renderDashboard();   
+    renderDashboard();
     renderFeeds();
     renderAlerts();
     renderSettings();
   }
 
-  function tick() {
-    document.getElementById('clock').textContent = new Date().toLocaleTimeString('en-GB');
-  }
+  function tick() { document.getElementById('clock').textContent = new Date().toLocaleTimeString('en-GB'); }
   tick();
   setInterval(tick, 1000);
   document.getElementById('footer-date').textContent = new Date().toLocaleDateString('en-GB', { year: 'numeric', month: 'short', day: 'numeric' });
 
+  /* ===================== WEBSOCKET (live alerts) ===================== */
+  const socket = io(API_BASE, { transports: ['websocket', 'polling'] });
+
+  socket.on('connect', () => { state.connected = true; renderSettings(); });
+  socket.on('disconnect', () => { state.connected = false; renderSettings(); });
+
+  socket.on('new_alert', async (alert) => {
+    // Re-pull from the API rather than trusting the socket payload blindly —
+    // keeps the filtered alerts view correct if a filter is active.
+    await loadAlerts();
+    renderAll();
+    showToast(alert.source + ' · ' + alert.severity.toUpperCase(), alert.desc);
+    const row = document.querySelector(`[data-alert-id="${alert.id}"]`);
+    if (row) row.classList.add('flash');
+  });
+
+  socket.on('feed_status', async ({ feed_id, status }) => {
+    const feed = state.feeds.find(f => f.id === feed_id);
+    if (feed) { feed.status = status; renderAll(); }
+  });
+
   /* ===================== INIT ===================== */
   applyTabConfig();
+  refreshAll();
+  // Safety-net poll in case the socket connection drops silently.
+  setInterval(refreshAll, 10000);
+
   const startView = window.location.hash ? window.location.hash.replace('#', '') : 'dashboard';
   showView(['dashboard', 'feeds', 'alerts', 'settings'].includes(startView) ? startView : 'dashboard');
 </script>
