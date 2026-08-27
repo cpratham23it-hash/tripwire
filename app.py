@@ -76,6 +76,15 @@ def update_feed(feed_id):
     feed = database.update_feed(feed_id, allowed)
     if feed is None:
         return jsonify({"error": "feed not found"}), 404
+
+    # armed toggle controls whether the camera hardware is actually
+    # open — not just whether detection runs on top of it.
+    if "armed" in allowed:
+        if allowed["armed"]:
+            manager.resume_feed(feed_id)
+        else:
+            manager.remove_feed(feed_id)
+
     return jsonify(feed)
 
 
@@ -134,10 +143,25 @@ def get_settings():
 def put_settings():
     body = request.get_json(force=True)
     settings = database.update_settings(body)
+
+    # Master switch controls actual camera hardware for every feed —
+    # disarming genuinely releases every camera, not just detection.
+    if "armed" in body:
+        if body["armed"]:
+            for feed in database.get_all_feeds():
+                manager.resume_feed(feed["id"])
+        else:
+            for feed_id in list(manager.workers.keys()):
+                manager.remove_feed(feed_id)
+
     return jsonify(settings)
 
 
 if __name__ == "__main__":
-    print("[tripwire] restarting workers for any feeds already in the database...")
-    manager.restart_all()
+    # Deliberately NOT auto-starting every saved feed's camera here.
+    # Feeds still show up in GET /api/feeds after a restart, but their
+    # actual hardware (webcam/RTSP/YouTube) stays off until you arm
+    # them again from the Feeds page — nothing turns on just because
+    # the server process started.
+    print("[tripwire] ready — feeds are listed but inactive until armed from the UI")
     socketio.run(app, host="0.0.0.0", port=5000, debug=True, use_reloader=False)

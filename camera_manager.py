@@ -243,9 +243,22 @@ class CameraManager:
         self.workers[feed["id"]] = worker
 
     def remove_feed(self, feed_id):
+        """Fully stops a feed's worker and releases its camera/stream
+        hardware. Does NOT touch the database — callers decide whether
+        this is a permanent delete or a temporary pause."""
         worker = self.workers.pop(feed_id, None)
         if worker:
             worker.stop()
+
+    def resume_feed(self, feed_id):
+        """Restarts a feed's worker (reopens the camera/stream) using
+        whatever's currently saved in the database for it. No-op if
+        it's already running."""
+        if feed_id in self.workers:
+            return
+        feed = database.get_feed(feed_id)
+        if feed:
+            self.add_feed(feed)
 
     def get_worker(self, feed_id):
         return self.workers.get(feed_id)

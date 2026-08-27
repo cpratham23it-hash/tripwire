@@ -553,6 +553,8 @@
   }
 
   /* ===================== RENDER: DASHBOARD ===================== */
+  let lastDashboardFeedSignature = null;
+
   function renderDashboard() {
     const activeFeeds = state.feeds.filter(f => f.armed).length;
     document.getElementById('stat-strip').innerHTML = `
@@ -575,20 +577,47 @@
     `;
 
     const grid = document.getElementById('dashboard-cam-grid');
-    grid.innerHTML = state.feeds.slice(0, 3).map(f => camTileHTML(f)).join('') + `
-      <div class="cam-tile add-source">
-        <button class="add-source-inner" data-goto2="feeds">
-          <span class="plus">+</span>
-          <div class="label">Add another feed</div>
-          <div class="sub">Webcam · RTSP · YouTube</div>
-        </button>
-      </div>`;
-    grid.querySelectorAll('[data-goto2]').forEach(b => b.addEventListener('click', () => showView('feeds')));
-    if (state.feeds.length === 0) {
-      grid.insertAdjacentHTML('afterbegin', `<div class="empty-note" style="grid-column: 1/-1;">No feeds connected yet — click "Add a feed" to get started.</div>`);
+    const currentFeeds = state.feeds.slice(0, 3);
+    // Only rebuild the grid (which recreates <img> tags and therefore
+    // restarts every video connection) when the set of feeds actually
+    // changed. Otherwise just patch status/flagged visuals in place so
+    // the live stream connection is never interrupted.
+    const signature = currentFeeds.map(f => f.id).join(',');
+    if (signature !== lastDashboardFeedSignature) {
+      grid.innerHTML = currentFeeds.map(f => camTileHTML(f)).join('') + `
+        <div class="cam-tile add-source">
+          <button class="add-source-inner" data-goto2="feeds">
+            <span class="plus">+</span>
+            <div class="label">Add another feed</div>
+            <div class="sub">Webcam · RTSP · YouTube</div>
+          </button>
+        </div>`;
+      grid.querySelectorAll('[data-goto2]').forEach(b => b.addEventListener('click', () => showView('feeds')));
+      if (currentFeeds.length === 0) {
+        grid.insertAdjacentHTML('afterbegin', `<div class="empty-note" style="grid-column: 1/-1;">No feeds connected yet — click "Add a feed" to get started.</div>`);
+      }
+      lastDashboardFeedSignature = signature;
+    } else {
+      currentFeeds.forEach(updateCamTileStatus);
     }
 
     document.getElementById('dashboard-alert-preview').innerHTML = alertLogHTML(state.alerts.slice(0, 2), false);
+  }
+
+  // Patches badge/border state on an already-rendered tile without
+  // touching its <img> — keeps the video stream connection alive.
+  function updateCamTileStatus(f) {
+    const tile = document.querySelector(`[data-feed-tile="${f.id}"]`);
+    if (!tile) return;
+    const armed = state.settings.armed && f.armed;
+    const flagged = f.status === 'flagged' && armed;
+    tile.classList.toggle('flagged', flagged);
+    tile.classList.toggle('paused', !armed);
+    const badge = tile.querySelector('.cam-badge');
+    if (badge) {
+      badge.className = 'cam-badge ' + (armed ? (flagged ? 'warn' : 'ok') : 'off');
+      badge.textContent = armed ? (flagged ? 'Flagged' : 'Normal') : 'Paused';
+    }
   }
 
   // Real video, served straight from the backend's MJPEG stream. The
@@ -882,7 +911,9 @@
   applyTabConfig();
   refreshAll();
   // Safety-net poll in case the socket connection drops silently.
-  setInterval(refreshAll, 10000);
+  // Long interval on purpose — WebSocket handles real-time updates;
+  // this only exists to recover from a dropped connection.
+  setInterval(refreshAll, 30000);
 
   const startView = window.location.hash ? window.location.hash.replace('#', '') : 'dashboard';
   showView(['dashboard', 'feeds', 'alerts', 'settings'].includes(startView) ? startView : 'dashboard');
