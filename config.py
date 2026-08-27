@@ -20,8 +20,10 @@ RELEVANT_CLASSES = {
 # --- Detection defaults (overridden live by /api/settings) ---
 DEFAULT_CONFIDENCE_THRESHOLD = 0.5
 DEFAULT_LOITER_SECONDS = 30
-DETECT_EVERY_N_FRAMES = 8          # smoothness over accuracy — detect less often
 MAX_FRAME_WIDTH = 640               # middle ground: bigger than 480, still capped
+# Note: detection now runs in its own thread (see camera_manager.py),
+# paced naturally by however long YOLO inference takes — no frame-skip
+# counter needed anymore, streaming is fully decoupled from detection.
 TRACK_TIMEOUT_SECONDS = 5          # forget a track if unseen for this long
 
 # --- Heuristic thresholds ---

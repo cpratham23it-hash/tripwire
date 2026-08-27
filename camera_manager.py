@@ -1,13 +1,21 @@
 """
-Owns one background thread per active feed. Each thread:
-  1. opens the video source (webcam / RTSP url / resolved YouTube url)
-  2. reads frames in a loop
-  3. runs YOLO+ByteTrack every N frames (config.DETECT_EVERY_N_FRAMES)
-  4. feeds tracked detections into that feed's ActivityAnalyzer
-  5. draws bounding boxes + timecode onto the frame
-  6. writes any new alerts to Mongo, saves a snapshot, and pushes the
-     alert over WebSocket in real time
-  7. keeps the latest JPEG bytes ready for the Flask MJPEG route
+Owns one background feed per active camera. Each feed now runs TWO
+independent threads instead of one:
+
+  1. Capture thread — reads frames as fast as the source provides them,
+     draws whatever the most recent detection results are, encodes to
+     JPEG, and keeps it ready for streaming. Never blocked by YOLO.
+
+  2. Detection thread — grabs whatever the latest frame is, runs
+     YOLO+ByteTrack on it (this is the slow part on CPU), updates the
+     shared detection results, and runs the heuristics/alerting.
+
+This split is what actually fixes stream stuttering: on a single
+thread, a slow YOLO pass on frame N blocks frame N+1 from ever being
+read, so the video visibly freezes during every detection cycle. With
+two threads, the stream always shows the newest frame immediately;
+detection just updates the boxes whenever it happens to finish,
+slightly lagging behind but never freezing anything.
 """
 
 import cv2
@@ -28,8 +36,6 @@ def resolve_youtube_url(youtube_link):
     that cv2.VideoCapture can open."""
     import yt_dlp
     ydl_opts = {
-        # Middle ground: bigger/clearer than the emergency-smoothness
-        # cap, still well below full 1080p so CPU inference stays usable.
         "format": "best[height<=640][ext=mp4]/best[height<=640]/best",
         "quiet": True,
         "noplaylist": True,
@@ -45,24 +51,35 @@ class FeedWorker:
         self.feed_id = feed["id"]
         self.feed = feed
         self.running = False
-        self.thread = None
+
+        self.capture_thread = None
+        self.detect_thread = None
+
+        # Shared between the two threads — always access behind the lock.
+        self.latest_frame = None
+        self.frame_lock = threading.Lock()
+        self.latest_detections = []
+        self.det_lock = threading.Lock()
+
         self.latest_jpeg = None
         self.jpeg_lock = threading.Lock()
 
-        # Own detector + analyzer per feed — never shared, so tracker
-        # state and loiter/zone state never leak between cameras.
         self.detector = Detector()
         self.analyzer = ActivityAnalyzer(settings_provider=database.get_settings)
 
     def start(self):
         self.running = True
-        self.thread = threading.Thread(target=self._run, daemon=True)
-        self.thread.start()
+        self.capture_thread = threading.Thread(target=self._capture_loop, daemon=True)
+        self.detect_thread = threading.Thread(target=self._detect_loop, daemon=True)
+        self.capture_thread.start()
+        self.detect_thread.start()
 
     def stop(self):
         self.running = False
-        if self.thread:
-            self.thread.join(timeout=2)
+        if self.capture_thread:
+            self.capture_thread.join(timeout=2)
+        if self.detect_thread:
+            self.detect_thread.join(timeout=2)
 
     def _open_capture(self):
         feed_type = self.feed["type"]
@@ -79,81 +96,39 @@ class FeedWorker:
             print(f"[camera_manager] failed to open {feed_type} source: {e}")
         return None
 
-    def _run(self):
+    # ---------------- Capture thread: streaming, never blocked by YOLO ----------------
+
+    def _capture_loop(self):
         cap = self._open_capture()
         if cap is None or not cap.isOpened():
             print(f"[camera_manager] could not open feed {self.feed_id} ({self.feed['type']})")
             self.running = False
             return
 
-        frame_count = 0
-        last_detections = []
-
         while self.running:
             ok, frame = cap.read()
             if not ok:
-                time.sleep(0.5)
+                time.sleep(0.3)
                 continue
 
-            # Downscale before doing any work — the biggest single lever
-            # for CPU speed. 640px wide is plenty for YOLO accuracy.
             h, w = frame.shape[:2]
             if w > config.MAX_FRAME_WIDTH:
                 scale = config.MAX_FRAME_WIDTH / w
                 frame = cv2.resize(frame, (config.MAX_FRAME_WIDTH, int(h * scale)))
 
-            frame_count += 1
+            with self.frame_lock:
+                self.latest_frame = frame
+
             settings = database.get_settings()
-            conf_threshold = settings["confidence"] / 100.0
-            feed_armed = settings["armed"] and self.feed.get("armed", True)
+            armed = settings["armed"] and self.feed.get("armed", True)
 
-            if frame_count % config.DETECT_EVERY_N_FRAMES == 0 and feed_armed:
-                last_detections = self.detector.track(frame, confidence_threshold=conf_threshold)
-                self._process_detections(last_detections, frame)
+            with self.det_lock:
+                detections = list(self.latest_detections)
 
-            annotated = self._draw_overlay(frame, last_detections, feed_armed)
+            annotated = self._draw_overlay(frame.copy(), detections, armed)
             self._encode_and_store(annotated)
 
         cap.release()
-
-    def _process_detections(self, detections, frame):
-        h, w = frame.shape[:2]
-        zone_polygon = self.feed.get("zone_polygon") or []
-        # zone_polygon is stored normalized (0-1); convert to pixel space
-        # to match detection centroids for the point-in-polygon test.
-        pixel_zone = [(px * w, py * h) for px, py in zone_polygon] if zone_polygon else None
-
-        events_fired = self.analyzer.update(detections, zone_polygon=pixel_zone)
-
-        if events_fired:
-            snapshot_path = self._save_snapshot(frame)
-            for evt in events_fired:
-                alert = database.create_alert(
-                    feed=self.feed,
-                    alert_type=evt["type"],
-                    confidence=evt["conf"],
-                    snapshot_path=snapshot_path,
-                )
-                events.emit_alert(alert)
-                print(f"[alert] {alert['source']}: {alert['desc']}")
-
-            if self.feed.get("status") != "flagged":
-                database.update_feed(self.feed_id, {"status": "flagged"})
-                self.feed["status"] = "flagged"
-                events.emit_feed_status(self.feed_id, "flagged")
-        else:
-            people_present = any(d["label"] == "person" for d in detections)
-            if not people_present and self.feed.get("status") == "flagged":
-                database.update_feed(self.feed_id, {"status": "normal"})
-                self.feed["status"] = "normal"
-                events.emit_feed_status(self.feed_id, "normal")
-
-    def _save_snapshot(self, frame):
-        os.makedirs(config.SNAPSHOT_DIR, exist_ok=True)
-        filename = f"alert_{datetime.utcnow().strftime('%Y%m%d_%H%M%S_%f')}.jpg"
-        path = os.path.join(config.SNAPSHOT_DIR, filename)
-        cv2.imwrite(path, frame)
-        return path
 
     def _draw_overlay(self, frame, detections, armed):
         if armed:
@@ -189,6 +164,68 @@ class FeedWorker:
     def get_jpeg(self):
         with self.jpeg_lock:
             return self.latest_jpeg
+
+    # ---------------- Detection thread: slow YOLO work, isolated ----------------
+
+    def _detect_loop(self):
+        while self.running:
+            with self.frame_lock:
+                frame = None if self.latest_frame is None else self.latest_frame.copy()
+
+            if frame is None:
+                time.sleep(0.1)
+                continue
+
+            settings = database.get_settings()
+            conf_threshold = settings["confidence"] / 100.0
+            feed_armed = settings["armed"] and self.feed.get("armed", True)
+
+            if feed_armed:
+                detections = self.detector.track(frame, confidence_threshold=conf_threshold)
+                with self.det_lock:
+                    self.latest_detections = detections
+                self._process_detections(detections, frame)
+            else:
+                with self.det_lock:
+                    self.latest_detections = []
+                time.sleep(0.2)
+
+    def _process_detections(self, detections, frame):
+        h, w = frame.shape[:2]
+        zone_polygon = self.feed.get("zone_polygon") or []
+        pixel_zone = [(px * w, py * h) for px, py in zone_polygon] if zone_polygon else None
+
+        events_fired = self.analyzer.update(detections, zone_polygon=pixel_zone)
+
+        if events_fired:
+            snapshot_path = self._save_snapshot(frame)
+            for evt in events_fired:
+                alert = database.create_alert(
+                    feed=self.feed,
+                    alert_type=evt["type"],
+                    confidence=evt["conf"],
+                    snapshot_path=snapshot_path,
+                )
+                events.emit_alert(alert)
+                print(f"[alert] {alert['source']}: {alert['desc']}")
+
+            if self.feed.get("status") != "flagged":
+                database.update_feed(self.feed_id, {"status": "flagged"})
+                self.feed["status"] = "flagged"
+                events.emit_feed_status(self.feed_id, "flagged")
+        else:
+            people_present = any(d["label"] == "person" for d in detections)
+            if not people_present and self.feed.get("status") == "flagged":
+                database.update_feed(self.feed_id, {"status": "normal"})
+                self.feed["status"] = "normal"
+                events.emit_feed_status(self.feed_id, "normal")
+
+    def _save_snapshot(self, frame):
+        os.makedirs(config.SNAPSHOT_DIR, exist_ok=True)
+        filename = f"alert_{datetime.utcnow().strftime('%Y%m%d_%H%M%S_%f')}.jpg"
+        path = os.path.join(config.SNAPSHOT_DIR, filename)
+        cv2.imwrite(path, frame)
+        return path
 
 
 class CameraManager:
