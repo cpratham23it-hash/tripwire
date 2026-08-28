@@ -176,19 +176,26 @@ class FeedWorker:
                 time.sleep(0.1)
                 continue
 
-            settings = database.get_settings()
-            conf_threshold = settings["confidence"] / 100.0
-            feed_armed = settings["armed"] and self.feed.get("armed", True)
+            try:
+                settings = database.get_settings()
+                conf_threshold = settings["confidence"] / 100.0
+                feed_armed = settings["armed"] and self.feed.get("armed", True)
 
-            if feed_armed:
-                detections = self.detector.track(frame, confidence_threshold=conf_threshold)
-                with self.det_lock:
-                    self.latest_detections = detections
-                self._process_detections(detections, frame)
-            else:
-                with self.det_lock:
-                    self.latest_detections = []
-                time.sleep(0.2)
+                if feed_armed:
+                    detections = self.detector.track(frame, confidence_threshold=conf_threshold)
+                    with self.det_lock:
+                        self.latest_detections = detections
+                    self._process_detections(detections, frame)
+                else:
+                    with self.det_lock:
+                        self.latest_detections = []
+                    time.sleep(0.2)
+            except Exception as e:
+                # One bad frame should never permanently freeze detection —
+                # log it and keep the loop alive instead of letting the
+                # thread die silently (which is what caused "stuck boxes").
+                print(f"[camera_manager] detection error on {self.feed_id}: {e}")
+                time.sleep(0.3)
 
     def _process_detections(self, detections, frame):
         h, w = frame.shape[:2]

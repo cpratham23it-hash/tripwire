@@ -29,11 +29,18 @@ DEFAULT_SETTINGS = {
 
 
 def serialize(doc):
-    """Turn Mongo's ObjectId into a plain string id the frontend can use."""
+    """Turn Mongo's ObjectId into a plain string id, and any datetime
+    fields into ISO strings. This matters for more than REST responses —
+    Flask's jsonify() tolerates raw datetimes, but python-socketio's
+    emit() does NOT, and was silently killing the detection thread every
+    time an alert fired. Converting here fixes both paths at once."""
     if doc is None:
         return None
     doc = dict(doc)
     doc["id"] = str(doc.pop("_id"))
+    for key, value in doc.items():
+        if isinstance(value, datetime):
+            doc[key] = value.isoformat()
     return doc
 
 
