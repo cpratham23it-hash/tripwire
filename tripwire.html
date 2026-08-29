@@ -334,7 +334,7 @@
     </div>
     <div class="console-panel">
       <div class="tabs">
-        <button class="tab active" data-tab="webcam">Webcam</button>
+        <button class="tab active" data-tab="webcam">Camera</button>
         <button class="tab" data-tab="rtsp">RTSP link</button>
         <button class="tab" data-tab="youtube">YouTube link</button>
       </div>
@@ -475,10 +475,13 @@
 
 <script>
   /* ===================== CONFIG ===================== */
-  // Backend always runs on port 5000. If you're opening this file from a
-  // different machine on your network, this still resolves correctly.
-  const API_BASE = `http://${window.location.hostname === '' ? 'localhost' : window.location.hostname}:5000`;
-  document.getElementById('footer-api-base').textContent = API_BASE;
+  // Now served directly by Flask (see app.py's "/" route), so the
+  // frontend and backend are always same-origin — no more guessing at
+  // hostnames. This also means it works correctly through an ngrok
+  // tunnel with zero changes: relative paths just follow wherever the
+  // page itself was loaded from.
+  const API_BASE = "";
+  document.getElementById('footer-api-base').textContent = window.location.origin;
 
   /* ===================== STATE ===================== */
   const state = {
@@ -584,6 +587,12 @@
     // the live stream connection is never interrupted.
     const signature = currentFeeds.map(f => f.id).join(',');
     if (signature !== lastDashboardFeedSignature) {
+      // Clean up any browser camera streams for feeds no longer shown —
+      // stops the camera light / releases the device properly.
+      Object.keys(browserFeeds).forEach(id => {
+        if (!currentFeeds.some(f => f.id === id)) stopBrowserFeed(id);
+      });
+
       grid.innerHTML = currentFeeds.map(f => camTileHTML(f)).join('') + `
         <div class="cam-tile add-source">
           <button class="add-source-inner" data-goto2="feeds">
@@ -597,6 +606,10 @@
         grid.insertAdjacentHTML('afterbegin', `<div class="empty-note" style="grid-column: 1/-1;">No feeds connected yet — click "Add a feed" to get started.</div>`);
       }
       lastDashboardFeedSignature = signature;
+
+      // Start each browser-type feed's camera now that its <video>
+      // element actually exists in the DOM.
+      currentFeeds.filter(f => f.type === 'browser').forEach(f => initBrowserFeed(f.id));
     } else {
       currentFeeds.forEach(updateCamTileStatus);
     }
@@ -620,13 +633,34 @@
     }
   }
 
-  // Real video, served straight from the backend's MJPEG stream. The
-  // backend already draws boxes/timecode/camId into the frame itself.
+  // Tracks active getUserMedia streams so we only request camera
+  // permission once per feed, and can clean up properly on delete.
+  const browserFeeds = {}; // feedId -> { stream, intervalId }
+
   function camTileHTML(f) {
     const armed = state.settings.armed && f.armed;
     const flagged = f.status === 'flagged' && armed;
-    const typeLabel = f.type === 'webcam' ? 'WEBCAM' : f.type === 'rtsp' ? 'RTSP' : 'YOUTUBE';
-    const streamUrl = `${API_BASE}/video_feed/${f.id}?t=${Date.now()}`;
+    const typeLabel = f.type === 'rtsp' ? 'RTSP' : f.type === 'browser' ? 'CAMERA' : 'YOUTUBE';
+
+    if (f.type === 'browser') {
+      return `
+        <div class="cam-tile ${flagged ? 'flagged' : ''} ${armed ? '' : 'paused'}" data-feed-tile="${f.id}">
+          <div class="cam-feed" style="position:relative;">
+            <video autoplay muted playsinline id="video-${f.id}" style="width:100%; height:100%; object-fit:cover; display:block;"></video>
+            <canvas id="overlay-${f.id}" style="position:absolute; inset:0; width:100%; height:100%; pointer-events:none;"></canvas>
+            <div class="feed-placeholder" id="placeholder-${f.id}">
+              <div class="spinner"></div>
+              <div>Requesting camera access…<br>allow the permission prompt</div>
+            </div>
+          </div>
+          <div class="cam-footer">
+            <span class="cam-source">${f.camId} — ${f.name}</span>
+            <span class="cam-badge ${armed ? (flagged ? 'warn' : 'ok') : 'off'}">${armed ? (flagged ? 'Flagged' : 'Normal') : 'Paused'}</span>
+          </div>
+        </div>`;
+    }
+
+    const streamUrl = `/video_feed/${f.id}?t=${Date.now()}`;
     return `
       <div class="cam-tile ${flagged ? 'flagged' : ''} ${armed ? '' : 'paused'}" data-feed-tile="${f.id}">
         <div class="cam-feed">
@@ -642,6 +676,81 @@
           <span class="cam-badge ${armed ? (flagged ? 'warn' : 'ok') : 'off'}">${armed ? (flagged ? 'Flagged' : 'Normal') : 'Paused'}</span>
         </div>
       </div>`;
+  }
+
+  // Starts the browser's own camera for a feed tile: requests
+  // getUserMedia once, attaches it to the <video>, and begins pushing
+  // downsized JPEG frames to the backend a few times a second for
+  // detection. Boxes come back over the socket and get drawn on the
+  // <canvas> sitting on top of the video — the video itself never
+  // leaves the browser except as individual frames.
+  async function initBrowserFeed(feedId) {
+    if (browserFeeds[feedId]) return; // already running
+    const video = document.getElementById(`video-${feedId}`);
+    const placeholder = document.getElementById(`placeholder-${feedId}`);
+    if (!video) return;
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
+      video.srcObject = stream;
+      if (placeholder) placeholder.style.display = 'none';
+
+      const captureCanvas = document.createElement('canvas');
+      captureCanvas.width = 480;
+      captureCanvas.height = 360;
+      const ctx = captureCanvas.getContext('2d');
+
+      const intervalId = setInterval(() => {
+        if (video.readyState < 2) return; // not ready yet
+        ctx.drawImage(video, 0, 0, captureCanvas.width, captureCanvas.height);
+        const dataUrl = captureCanvas.toDataURL('image/jpeg', 0.6);
+        socket.emit('browser_frame', { feed_id: feedId, image: dataUrl });
+      }, 350); // ~3fps to the server — plenty for detection, easy on CPU
+
+      browserFeeds[feedId] = { stream, intervalId };
+    } catch (err) {
+      if (placeholder) {
+        placeholder.innerHTML = `<div>Camera access denied or unavailable.<br>Check browser permissions and reload.</div>`;
+      }
+      console.error('getUserMedia failed for feed', feedId, err);
+    }
+  }
+
+  function stopBrowserFeed(feedId) {
+    const entry = browserFeeds[feedId];
+    if (!entry) return;
+    clearInterval(entry.intervalId);
+    entry.stream.getTracks().forEach(track => track.stop());
+    delete browserFeeds[feedId];
+  }
+
+  // Draws returned detection boxes onto a feed's overlay canvas,
+  // scaled to however large the video is actually displayed.
+  function drawBrowserDetections(feedId, detections) {
+    const canvas = document.getElementById(`overlay-${feedId}`);
+    const video = document.getElementById(`video-${feedId}`);
+    if (!canvas || !video) return;
+    canvas.width = video.clientWidth;
+    canvas.height = video.clientHeight;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    detections.forEach(d => {
+      const [x1, y1, x2, y2] = d.bbox;
+      const px1 = x1 * canvas.width, py1 = y1 * canvas.height;
+      const px2 = x2 * canvas.width, py2 = y2 * canvas.height;
+      const color = d.is_weapon ? '#FF0000' : d.flagged ? '#FFB020' : '#4FD8E8';
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(px1, py1, px2 - px1, py2 - py1);
+      ctx.font = '12px monospace';
+      ctx.fillStyle = color;
+      const label = `${d.label} #${d.track_id} ${Math.round(d.conf * 100)}%`;
+      const textWidth = ctx.measureText(label).width;
+      ctx.fillRect(px1, py1 - 16, textWidth + 6, 16);
+      ctx.fillStyle = '#0A0D10';
+      ctx.fillText(label, px1 + 3, py1 - 4);
+    });
   }
 
   /* ===================== RENDER: FEEDS ===================== */
@@ -683,6 +792,7 @@
     });
     document.querySelectorAll('[data-feed-delete]').forEach(el => {
       el.addEventListener('click', async () => {
+        stopBrowserFeed(el.dataset.feedDelete); // no-op if it wasn't a browser feed
         await apiSend(`/api/feeds/${el.dataset.feedDelete}`, 'DELETE');
         await loadFeeds();
         renderAll();
@@ -699,7 +809,7 @@
     });
   });
   const tabConfigs = {
-    webcam: { placeholder: 'Default camera device', readonly: true, hint: 'Tripwire will use your default camera device on the machine running the backend.', label: 'Camera device' },
+    webcam: { placeholder: 'Your own camera', readonly: true, hint: 'Uses YOUR camera, right in this browser tab — nothing is uploaded except individual frames for detection. Needs HTTPS (or localhost) and camera permission.', label: 'Camera source' },
     rtsp: { placeholder: 'rtsp://username:password@192.168.1.44:554/stream1', readonly: false, hint: 'Paste the RTSP URL from your camera or NVR.', label: 'RTSP URL' },
     youtube: { placeholder: 'https://www.youtube.com/watch?v=…', readonly: false, hint: 'Works with most public YouTube videos or live streams.', label: 'YouTube URL' }
   };
@@ -726,9 +836,10 @@
     const sourceInput = document.getElementById('source-input');
     const zone = document.getElementById('zone-select').value;
     const name = nameInput.value.trim() || 'Untitled feed';
-    const source = state.activeTab === 'webcam' ? '' : sourceInput.value.trim();
+    const feedType = state.activeTab === 'webcam' ? 'browser' : state.activeTab;
+    const source = state.activeTab === 'webcam' ? 'Browser camera (client-side)' : sourceInput.value.trim();
 
-    if (state.activeTab !== 'webcam' && !source) {
+    if ((state.activeTab === 'rtsp' || state.activeTab === 'youtube') && !source) {
       showConsoleError('Enter a URL before connecting.');
       return;
     }
@@ -736,7 +847,7 @@
     btn.disabled = true;
     btn.textContent = 'Connecting…';
     try {
-      await apiSend('/api/feeds', 'POST', { name, type: state.activeTab, source, zone });
+      await apiSend('/api/feeds', 'POST', { name, type: feedType, source, zone });
       nameInput.value = '';
       sourceInput.value = '';
       await loadFeeds();
@@ -887,7 +998,7 @@
   document.getElementById('footer-date').textContent = new Date().toLocaleDateString('en-GB', { year: 'numeric', month: 'short', day: 'numeric' });
 
   /* ===================== WEBSOCKET (live alerts) ===================== */
-  const socket = io(API_BASE, { transports: ['websocket', 'polling'] });
+  const socket = io({ transports: ['polling'] });
 
   socket.on('connect', () => { state.connected = true; renderSettings(); });
   socket.on('disconnect', () => { state.connected = false; renderSettings(); });
@@ -905,6 +1016,10 @@
   socket.on('feed_status', async ({ feed_id, status }) => {
     const feed = state.feeds.find(f => f.id === feed_id);
     if (feed) { feed.status = status; renderAll(); }
+  });
+
+  socket.on('browser_frame_result', ({ feed_id, detections }) => {
+    drawBrowserDetections(feed_id, detections);
   });
 
   /* ===================== INIT ===================== */

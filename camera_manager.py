@@ -254,6 +254,99 @@ class FeedWorker:
         return path
 
 
+class BrowserFeedWorker:
+    """For feeds where the BROWSER supplies frames (via getUserMedia)
+    instead of the server opening local hardware. No capture thread —
+    the server never touches a camera device for these; frames arrive
+    one at a time via process_frame(), pushed from a Socket.IO handler
+    whenever the judge's/viewer's own browser sends one. This is what
+    lets someone on a completely different machine use their own
+    webcam through a deployed/tunneled instance of this app."""
+
+    def __init__(self, feed):
+        self.feed_id = feed["id"]
+        self.feed = feed
+        self.detector = Detector()
+        self.weapon_detector = Detector(config.WEAPON_MODEL_PATH, class_map=config.WEAPON_CLASSES) if weapon_model_available() else None
+        self.analyzer = ActivityAnalyzer(settings_provider=database.get_settings)
+        self.busy_lock = threading.Lock()
+
+    def start(self):
+        pass  # no threads to spin up — frames arrive on demand
+
+    def stop(self):
+        pass  # no hardware/stream owned by this worker to release
+
+    def process_frame(self, frame):
+        """Runs detection on one frame pushed from the browser. Returns
+        a list of normalized (0-1) bounding boxes for the frontend to
+        draw with <canvas>, and fires alerts exactly like every other
+        feed type. Returns None if a previous frame is still being
+        processed — the frontend just skips that frame rather than
+        queuing up a backlog."""
+        if not self.busy_lock.acquire(blocking=False):
+            return None
+        try:
+            settings = database.get_settings()
+            conf_threshold = settings["confidence"] / 100.0
+            feed_armed = settings["armed"] and self.feed.get("armed", True)
+            if not feed_armed:
+                return []
+
+            detections = self.detector.track(frame, confidence_threshold=conf_threshold)
+            if self.weapon_detector:
+                detections += self.weapon_detector.track(frame, confidence_threshold=config.WEAPON_CONFIDENCE_THRESHOLD)
+
+            self._process_detections(detections, frame)
+
+            h, w = frame.shape[:2]
+            flagged_keys = self.analyzer.active_track_keys_with_alerts()
+            output = []
+            for d in detections:
+                x1, y1, x2, y2 = d["bbox"]
+                track_key = f"{d['label']}:{d['track_id']}"
+                output.append({
+                    "label": d["label"],
+                    "track_id": d["track_id"],
+                    "conf": d["conf"],
+                    "flagged": track_key in flagged_keys,
+                    "is_weapon": d["label"] in ("gun", "knife"),
+                    "bbox": [x1 / w, y1 / h, x2 / w, y2 / h],  # normalized so any display size works
+                })
+            return output
+        finally:
+            self.busy_lock.release()
+
+    def _process_detections(self, detections, frame):
+        zone_polygon = self.feed.get("zone_polygon") or []
+        h, w = frame.shape[:2]
+        pixel_zone = [(px * w, py * h) for px, py in zone_polygon] if zone_polygon else None
+        events_fired = self.analyzer.update(detections, zone_polygon=pixel_zone)
+        if events_fired:
+            snapshot_path = self._save_snapshot(frame)
+            for evt in events_fired:
+                alert = database.create_alert(feed=self.feed, alert_type=evt["type"], confidence=evt["conf"], snapshot_path=snapshot_path)
+                events.emit_alert(alert)
+                print(f"[alert] {alert['source']}: {alert['desc']}")
+            if self.feed.get("status") != "flagged":
+                database.update_feed(self.feed_id, {"status": "flagged"})
+                self.feed["status"] = "flagged"
+                events.emit_feed_status(self.feed_id, "flagged")
+        else:
+            people_present = any(d["label"] == "person" for d in detections)
+            if not people_present and self.feed.get("status") == "flagged":
+                database.update_feed(self.feed_id, {"status": "normal"})
+                self.feed["status"] = "normal"
+                events.emit_feed_status(self.feed_id, "normal")
+
+    def _save_snapshot(self, frame):
+        os.makedirs(config.SNAPSHOT_DIR, exist_ok=True)
+        filename = f"alert_{datetime.utcnow().strftime('%Y%m%d_%H%M%S_%f')}.jpg"
+        path = os.path.join(config.SNAPSHOT_DIR, filename)
+        cv2.imwrite(path, frame)
+        return path
+
+
 class CameraManager:
     """Keeps a FeedWorker alive per active feed. app.py talks to this,
     never touches FeedWorker directly."""
@@ -264,7 +357,10 @@ class CameraManager:
     def add_feed(self, feed):
         if feed["id"] in self.workers:
             return
-        worker = FeedWorker(feed)
+        if feed["type"] == "browser":
+            worker = BrowserFeedWorker(feed)
+        else:
+            worker = FeedWorker(feed)
         worker.start()
         self.workers[feed["id"]] = worker
 
