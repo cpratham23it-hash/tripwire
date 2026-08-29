@@ -7,3 +7,4 @@ ultralytics==8.2.103
 yt-dlp==2024.8.6
 numpy==1.26.4
 torch>=2.2.0
+roboflow==1.1.49

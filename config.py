@@ -17,6 +17,27 @@ RELEVANT_CLASSES = {
     28: "suitcase",
 }
 
+# --- Weapon model (separate fine-tuned model, see train_weapon_model.py) ---
+# Runs alongside the main model above, not instead of it — the weapon
+# dataset only knows Gun/Knife, so it can't replace person detection.
+WEAPON_MODEL_PATH = "weapon_best.pt"   # copy weapon_training/run1/weights/best.pt here once trained
+WEAPON_CLASSES = {0: "gun", 1: "knife"}  # verify against the dataset's data.yaml — order may differ
+WEAPON_CONFIDENCE_THRESHOLD = 0.15
+
+# --- Fighting heuristic (behavioral, no training needed) ---
+FIGHT_PROXIMITY_PX = 140            # two people this close together...
+FIGHT_SPEED_THRESHOLD = 200         # ...both moving faster than this (px/sec)...
+FIGHT_SUSTAIN_SECONDS = 1.5         # ...for at least this long -> flag
+
+# --- Fall heuristic (behavioral, no training needed) ---
+# Uses bounding-box aspect ratio: a standing person's box is tall and
+# narrow; a fallen person's box is short and wide. A fast flip between
+# the two states, combined with real downward movement, is a fall.
+FALL_TALL_RATIO = 1.3               # height/width above this = "standing"
+FALL_WIDE_RATIO = 0.85              # height/width below this = "down"
+FALL_WINDOW_SECONDS = 1.5           # must flip within this window
+FALL_MIN_DROP_PX = 40               # centroid must actually move down this much
+
 # --- Detection defaults (overridden live by /api/settings) ---
 DEFAULT_CONFIDENCE_THRESHOLD = 0.5
 DEFAULT_LOITER_SECONDS = 30

@@ -96,6 +96,9 @@ ALERT_DESCRIPTIONS = {
     "crowd": "Crowd threshold exceeded",
     "abandoned_object": "Unattended object left",
     "running": "Fast movement detected",
+    "fighting": "Possible physical altercation",
+    "fall_detected": "Person fall detected",
+    "weapon_detected": "Weapon detected",
 }
 
 ALERT_SEVERITY = {
@@ -104,6 +107,9 @@ ALERT_SEVERITY = {
     "crowd": "med",
     "abandoned_object": "high",
     "running": "med",
+    "fighting": "high",
+    "fall_detected": "high",
+    "weapon_detected": "high",
 }
 
 

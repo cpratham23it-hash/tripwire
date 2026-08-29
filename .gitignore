@@ -23,7 +23,14 @@ journal/
 *.pt
 *.onnx
 runs/
+datasets/
 yolov8n.pt
+weapon_best.pt
+
+# --- Weapon model training ---
+weapon_training/
+Weapon-Detect-1/
+Weapon-Detect-*/
 
 # --- Snapshots / uploaded media ---
 static/snapshots/
@@ -31,9 +38,15 @@ static/snapshots/
 *.jpeg
 *.png
 
+# --- Local test/scratch files ---
+feed.json
+settings.json
+
 # --- Env / secrets ---
 .env
 *.env.local
+# ROBOFLOW_API_KEY is read from an environment variable in
+# download_weapon_dataset.py, not hardcoded — safe to commit that file.
 
 # --- Editor / OS junk ---
 .vscode/

@@ -46,6 +46,12 @@ def resolve_youtube_url(youtube_link):
         return info["url"]
 
 
+def weapon_model_available():
+    """Cheap existence check — doesn't load the model, just tells you
+    whether training has been done yet."""
+    return os.path.exists(config.WEAPON_MODEL_PATH)
+
+
 class FeedWorker:
     def __init__(self, feed):
         self.feed_id = feed["id"]
@@ -65,6 +71,7 @@ class FeedWorker:
         self.jpeg_lock = threading.Lock()
 
         self.detector = Detector()
+        self.weapon_detector = Detector(config.WEAPON_MODEL_PATH, class_map=config.WEAPON_CLASSES) if weapon_model_available() else None
         self.analyzer = ActivityAnalyzer(settings_provider=database.get_settings)
 
     def start(self):
@@ -132,11 +139,18 @@ class FeedWorker:
 
     def _draw_overlay(self, frame, detections, armed):
         if armed:
-            flagged_ids = self.analyzer.active_track_ids_with_alerts()
+            flagged_keys = self.analyzer.active_track_keys_with_alerts()
             for d in detections:
                 x1, y1, x2, y2 = [int(v) for v in d["bbox"]]
-                is_flagged = d["track_id"] in flagged_ids
-                color = (32, 176, 255) if is_flagged else (232, 216, 79)  # BGR: amber if flagged, cyan otherwise
+                track_key = f"{d['label']}:{d['track_id']}"
+                is_weapon = d["label"] in ("gun", "knife")
+                is_flagged = track_key in flagged_keys
+                if is_weapon:
+                    color = (0, 0, 255)  # BGR red — weapons always stand out regardless of flagged state
+                elif is_flagged:
+                    color = (32, 176, 255)  # amber
+                else:
+                    color = (232, 216, 79)  # cyan
                 cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
                 label = f"{d['label']} #{d['track_id']} {d['conf']*100:.0f}%"
                 cv2.putText(frame, label, (x1, max(y1 - 8, 12)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1, cv2.LINE_AA)
@@ -183,6 +197,11 @@ class FeedWorker:
 
                 if feed_armed:
                     detections = self.detector.track(frame, confidence_threshold=conf_threshold)
+                    if self.weapon_detector:
+                        weapon_detections = self.weapon_detector.track(
+                            frame, confidence_threshold=config.WEAPON_CONFIDENCE_THRESHOLD
+                        )
+                        detections = detections + weapon_detections
                     with self.det_lock:
                         self.latest_detections = detections
                     self._process_detections(detections, frame)
